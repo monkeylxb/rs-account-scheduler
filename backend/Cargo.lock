@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "account-scheduler"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -196,7 +196,7 @@ dependencies = [
 [[package]]
 name = "gateway-plugin-sdk"
 version = "0.1.0"
-source = "git+https://github.com/zyycn/codex-proxy-rs.git?rev=91d3b8cad88683aeaee161d6df455b03be48d0cd#91d3b8cad88683aeaee161d6df455b03be48d0cd"
+source = "git+https://github.com/zyycn/codex-proxy-rs.git?rev=4fc8f836be0b2a580350634a7a99c69909ea4d88#4fc8f836be0b2a580350634a7a99c69909ea4d88"
 dependencies = [
  "base64",
  "semver",
