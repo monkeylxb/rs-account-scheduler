@@ -1,6 +1,6 @@
 # 账号定时启停
 
-`rs-account-scheduler` 是适用于 **codex-proxy-rs 3.54.x 至 3.59.x** 的管理插件。它可以按班次、工作日或自定义 Cron 定时启用、停用一组网关账号，并在管理界面查看每次执行结果。[codex-proxy-rs](https://github.com/zyycn/codex-proxy-rs)
+`rs-account-scheduler` 是适用于 **codex-proxy-rs 3.54.0 及以上** 的管理插件。清单声明宿主范围为 `>=3.54.0`，本版按 RS 3.59.0 验证。它可以按班次、工作日或自定义 Cron 定时启用、停用一组网关账号，并在管理界面查看每次执行结果。[codex-proxy-rs](https://github.com/zyycn/codex-proxy-rs)
 
 ## 功能
 
