@@ -1,6 +1,6 @@
 # 账号定时启停
 
-`rs-account-scheduler` 是适用于 **codex-proxy-rs 3.54.0 及以上** 的管理插件。清单声明宿主范围为 `>=3.54.0`，本版按 RS 3.59.0 验证。它可以按班次、工作日或自定义 Cron 定时启用、停用一组网关账号，并在管理界面查看每次执行结果。[codex-proxy-rs](https://github.com/zyycn/codex-proxy-rs)
+`rs-account-scheduler` 是适用于 **codex-proxy-rs 3.54.0 及以上** 的管理插件。清单声明宿主范围为 `>=3.54.0`，不设上限；本版按 RS 3.70.0 的 RPC v9 重建并验证。它可以按班次、工作日或自定义 Cron 定时启用、停用一组网关账号，并在管理界面查看每次执行结果。[codex-proxy-rs](https://github.com/zyycn/codex-proxy-rs)
 
 ## 功能
 
@@ -74,7 +74,7 @@ pnpm --dir frontend dev --port 5177
 
 ## 测试与打包
 
-后端使用 Rust 1.99.1+。SDK 和 `cpr-plugin` 打包工具固定到 RS v3.59.0 提交 `4fc8f836be0b2a580350634a7a99c69909ea4d88`。下面的 Linux x86_64 构建还需要 Zig 和 `cargo-zigbuild`，目标运行环境为 glibc 2.28 或更新版本。[插件 SDK 指南](https://github.com/zyycn/codex-proxy-rs/blob/main/backend/crates/gateway-plugin/sdk/README.md)
+后端使用 Rust 1.99.1+。SDK 和 `cpr-plugin` 打包工具固定到 RS v3.70.0 提交 `e110812fe1b6726459ce709ec11e7cb4f59c9643`。下面的 Linux x86_64 构建还需要 Zig 和 `cargo-zigbuild`，目标运行环境为 glibc 2.28 或更新版本。[插件 SDK 指南](https://github.com/zyycn/codex-proxy-rs/blob/main/backend/crates/gateway-plugin/sdk/README.md)
 
 ```sh
 cargo test --locked --manifest-path backend/Cargo.toml

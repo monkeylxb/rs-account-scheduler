@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const executable = process.platform === 'win32' ? 'account-scheduler.exe' : 'account-scheduler'
 const binary = process.argv[2] || fileURLToPath(new URL(`../backend/target/debug/${executable}`, import.meta.url))
-const protocolVersion = 7
+const protocolVersion = 9
 const contributes = {
   management: { id: 'personal.account-scheduler.management', version: 2, stages: ['management'], inputFormats: [], outputFormats: [] },
   maintenance: { id: 'personal.account-scheduler.maintenance', version: 1, stages: ['maintenance'], inputFormats: [], outputFormats: [] },
@@ -24,19 +24,30 @@ let child, buffered, pending, ready, sequence = 99, errors = '', incarnation, ha
 let failFinalSave = false, ambiguousUpdate = false
 let afterScheduleRead
 
-function send(meta, data, payload = Buffer.alloc(0)) {
-  if (!(payload instanceof Buffer)) payload = Buffer.from(JSON.stringify(payload))
-  if (data !== undefined) {
-    const dataBytes = Buffer.from(JSON.stringify(data))
-    meta = { ...meta, data_bytes: dataBytes.length }
-    payload = Buffer.concat([dataBytes, payload])
-  }
-  const json = Buffer.from(JSON.stringify(meta)), header = Buffer.alloc(12)
-  header.writeUInt32BE(json.length); header.writeBigUInt64BE(BigInt(payload.length), 4)
-  child.stdin.write(Buffer.concat([header, json, payload]))
+function writeFrame(header, payload = Buffer.alloc(0)) {
+  const json = Buffer.from(JSON.stringify(header)), prefix = Buffer.alloc(12)
+  prefix.writeUInt32BE(json.length); prefix.writeBigUInt64BE(BigInt(payload.length), 4)
+  child.stdin.write(Buffer.concat([prefix, json, payload]))
 }
-function result(id, value = {}, payload = Buffer.alloc(0)) { send({ type: 'result', id }, value, payload) }
-function error(id, code = 'rejected') { send({ type: 'error', id, error: { code, message: 'mock rejection', send_state: 'not_sent' } }) }
+function sendHello(handshake) {
+  const data = Buffer.from(JSON.stringify(handshake))
+  writeFrame({ type: 'hello', data_bytes: data.length }, data)
+}
+function sendCall(id, method, context, params, payload = Buffer.alloc(0)) {
+  if (!(payload instanceof Buffer)) payload = Buffer.from(JSON.stringify(payload))
+  const contextBytes = Buffer.from(JSON.stringify(context))
+  const dataBytes = Buffer.from(JSON.stringify(params))
+  writeFrame({ type: 'call', id, method, context_bytes: contextBytes.length, data_bytes: dataBytes.length }, Buffer.concat([contextBytes, dataBytes, payload]))
+}
+function result(id, value = {}, payload = Buffer.alloc(0)) {
+  if (!(payload instanceof Buffer)) payload = Buffer.from(JSON.stringify(payload))
+  const data = Buffer.from(JSON.stringify(value))
+  writeFrame({ type: 'result', id, data_bytes: data.length }, Buffer.concat([data, payload]))
+}
+function error(id, code = 'rejected') {
+  const data = Buffer.from(JSON.stringify({ code, message: 'mock rejection', send_state: 'not_sent', http_status: null }))
+  writeFrame({ type: 'error', id, data_bytes: data.length }, data)
+}
 function httpResult(id, data) {
   const handle = `body_${++handleSequence}`
   handles.set(handle, Buffer.from(JSON.stringify({ code: 200, data })))
@@ -105,12 +116,23 @@ function parse() {
     const m = buffered.readUInt32BE(), p = Number(buffered.readBigUInt64BE(4)), total = 12 + m + p
     if (buffered.length < total) return
     const meta = JSON.parse(buffered.subarray(12, 12 + m).toString())
-    const dataStart = 12 + m + (meta.request_context_bytes ?? 0)
-    const dataEnd = dataStart + (meta.data_bytes ?? 0)
-    assert.ok(dataEnd <= total)
-    const data = meta.data_bytes ? JSON.parse(buffered.subarray(dataStart, dataEnd).toString()) : undefined
-    const payload = buffered.subarray(dataEnd, total)
+    const body = buffered.subarray(12 + m, total)
     buffered = buffered.subarray(total)
+    let data, payload = Buffer.alloc(0)
+    if (meta.type === 'hello') {
+      data = JSON.parse(body.subarray(0, meta.data_bytes).toString())
+      payload = body.subarray(meta.data_bytes)
+    } else if (meta.type === 'call') {
+      meta.context = JSON.parse(body.subarray(0, meta.context_bytes).toString())
+      data = JSON.parse(body.subarray(meta.context_bytes, meta.context_bytes + meta.data_bytes).toString())
+      payload = body.subarray(meta.context_bytes + meta.data_bytes)
+    } else if (meta.type === 'callback' || meta.type === 'result') {
+      data = meta.data_bytes ? JSON.parse(body.subarray(0, meta.data_bytes).toString()) : undefined
+      payload = body.subarray(meta.data_bytes ?? 0)
+    } else if (meta.type === 'error' || (meta.type === 'end' && meta.data_bytes)) {
+      data = JSON.parse(body.subarray(0, meta.data_bytes).toString())
+      payload = body.subarray(meta.data_bytes)
+    }
     if (meta.type === 'ready') {
       assert.equal(meta.protocol_version, protocolVersion)
       assert.equal(meta.incarnation, incarnation)
@@ -131,11 +153,11 @@ function parse() {
       assert.ok(waiter?.suspended)
       assert.equal(meta.epoch, waiter.epoch)
       waiter.suspended = false
-      send({ type: 'resumed', id: meta.id, epoch: meta.epoch })
+      writeFrame({ type: 'resumed', id: meta.id, epoch: meta.epoch })
     }
     else if (meta.type === 'result' || meta.type === 'error') {
       const waiter = pending.get(meta.id)
-      if (waiter) { pending.delete(meta.id); meta.type === 'error' ? waiter.reject(new Error(JSON.stringify(meta.error))) : waiter.resolve({ result: data, payload }) }
+      if (waiter) { pending.delete(meta.id); meta.type === 'error' ? waiter.reject(new Error(JSON.stringify(data))) : waiter.resolve({ result: data, payload }) }
     }
   }
 }
@@ -145,16 +167,16 @@ async function start() {
   child.stdout.on('data', data => { buffered = Buffer.concat([buffered, data]); parse() })
   child.stderr.on('data', data => { errors += data }); child.on('error', e => ready.reject(e))
   child.on('exit', code => { if (code) { const e = new Error(`Plugin exited ${code}: ${errors}`); ready.reject(e); for (const w of pending.values()) w.reject(e) } })
-  send({ type: 'hello', handshake: { protocol_version: protocolVersion, artifact_sha256: 'a'.repeat(64), plugin_id: 'personal.account-scheduler', instance_id: 'test_instance', generation: 1, incarnation, contributes } }, {})
+  sendHello({ protocol_version: protocolVersion, artifact_sha256: 'a'.repeat(64), plugin_id: 'personal.account-scheduler', instance_id: 'test_instance', generation: 1, incarnation, configuration: {}, contributes })
   await Promise.race([ready.promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`Handshake timeout: ${errors}`)), 10000).unref())])
 }
-async function stop() { const exited = new Promise(resolve => child.once('exit', resolve)); send({ type: 'shutdown' }); child.stdin.end(); await exited }
+async function stop() { const exited = new Promise(resolve => child.once('exit', resolve)); writeFrame({ type: 'shutdown' }); child.stdin.end(); await exited }
 async function call(method, params = {}, payload = Buffer.alloc(0), stage = 'management') {
   const id = sequence += 2, waiter = Promise.withResolvers(); pending.set(id, waiter)
   waiter.epoch = 0
   waiter.suspended = false
   const timeoutMs = stage === 'registration' ? 5000 : 60000
-  send({ type: 'call', id, method, context: { call_id: id, instance_id: 'test_instance', generation: 1, incarnation, stage, timeout_ms: timeoutMs, resource_stream: false, resource_scope_id: `scope_${id}` } }, params, payload)
+  sendCall(id, method, { call_id: id, instance_id: 'test_instance', generation: 1, incarnation, stage, timeout_ms: timeoutMs, resource_stream: false, resource_scope_id: `scope_${id}` }, params, payload)
   return Promise.race([waiter.promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`Call timeout ${method}: ${errors}`)), 10000).unref())])
 }
 async function request(path, body, query = '') {
@@ -182,7 +204,7 @@ try {
   const second = await request('api/accounts', undefined, 'cursor=2')
   assert.deepEqual(second.value, { accounts: [{ id: 'acct_2', name: '备用账号', provider: 'xai', enabled: false, groupNames: [] }], nextCursor: null })
   assert.equal((await request('api/accounts', undefined, 'cursor=0')).status, 400)
-  check('RPC v7 and paginated account and group projection from the native account directory')
+  check('RPC v9 and paginated account and group projection from the native account directory')
 
   const upcoming = await request('api/preview', { cron: '0 22 * * 1,2', timezone: 'Asia/Shanghai' })
   assert.equal(upcoming.status, 200)
