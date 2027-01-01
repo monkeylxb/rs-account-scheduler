@@ -1,6 +1,6 @@
 # 账号定时启停
 
-`rs-account-scheduler` 是适用于 **codex-proxy-rs 3.54.0 及以上** 的管理插件。清单声明宿主范围为 `>=3.54.0`，本版按 RS 3.59.0 验证。它可以按班次、工作日或自定义 Cron 定时启用、停用一组网关账号，并在管理界面查看每次执行结果。[codex-proxy-rs](https://github.com/zyycn/codex-proxy-rs)
+`rs-account-scheduler` 是适用于 **codex-proxy-rs 3.54.0 及以上** 的管理插件。清单声明宿主范围为 `>=3.54.0`，不设上限；本版按 RS 3.70.0 的 RPC v9 重建并验证。它可以按班次、工作日或自定义 Cron 定时启用、停用一组网关账号，并在管理界面查看每次执行结果。[codex-proxy-rs](https://github.com/zyycn/codex-proxy-rs)
 
 ## 功能
 
@@ -59,6 +59,7 @@ Linux 安装包要求 glibc 2.28 或更新版本。每个安装包都带有一�
 - 宿主停机后恢复时，每个账号以最近一次到期动作作为补执行目标。运行时若遇到同一时刻的相反动作，会跳过该账号的操作并记录「规则冲突」。
 - 日志汇总基于已记录的账号结果。「已是目标状态」和「已回读确认」计入成功。尚有待处理账号时显示「执行中」。失败、冲突和回执不明确可以在详情中区分。
 - 计划、待执行动作、日志和保留设置存入宿主 PostgreSQL 的插件私有状态。每个插件实例最多支持 32 条计划，每条最多 20 个账号，全部计划合计最多 160 个不同账号。
+- 管理页和维护对账每次都从宿主私有状态读取当前计划和日志，写入时带上读到的状态版本。版本冲突时拒绝覆盖。多 Gateway 同时改计划时，后写入的一方需要重新读取后再保存。集群里的到期启停由持有维护租约的 Worker 执行。
 - 日志默认保留 30 天，可设为 1–365 天。最多保留 1000 条账号执行记录，达到宿主存储配额时会提前淘汰较早的记录。
 
 旧计划默认 0 秒。回退到 v0.3.0 前，请先将启用抖动设为 0，并确认待执行队列已清空。
@@ -74,7 +75,7 @@ pnpm --dir frontend dev --port 5177
 
 ## 测试与打包
 
-后端使用 Rust 1.99.1+。SDK 和 `cpr-plugin` 打包工具固定到 RS v3.59.0 提交 `4fc8f836be0b2a580350634a7a99c69909ea4d88`。下面的 Linux x86_64 构建还需要 Zig 和 `cargo-zigbuild`，目标运行环境为 glibc 2.28 或更新版本。[插件 SDK 指南](https://github.com/zyycn/codex-proxy-rs/blob/main/backend/crates/gateway-plugin/sdk/README.md)
+后端使用 Rust 1.99.1+。SDK 和 `cpr-plugin` 打包工具固定到 RS v3.70.0 提交 `e110812fe1b6726459ce709ec11e7cb4f59c9643`。下面的 Linux x86_64 构建还需要 Zig 和 `cargo-zigbuild`，目标运行环境为 glibc 2.28 或更新版本。[插件 SDK 指南](https://github.com/zyycn/codex-proxy-rs/blob/main/backend/crates/gateway-plugin/sdk/README.md)
 
 ```sh
 cargo test --locked --manifest-path backend/Cargo.toml
